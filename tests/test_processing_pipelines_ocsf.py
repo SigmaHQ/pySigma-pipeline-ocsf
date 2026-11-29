@@ -136,25 +136,25 @@ def test_ocsf_registry_add(backend, registry_add_sigma_rule):
 
 def test_ocsf_registry_delete(backend, registry_delete_sigma_rule):
     assert backend.convert(registry_delete_sigma_rule) == [
-        'type_uid=20100104 and reg_key.path="test.exe"'
+        'type_uid=20100104 and reg_key.path="test.exe" and actor.process.file.path="reg.exe"'
     ]
 
 
 def test_ocsf_registry_event(backend, registry_event_sigma_rule):
     assert backend.convert(registry_event_sigma_rule) == [
-        'class_name="Registry Key Activity" and reg_key.path contains-all ("HKLM\\Software\\Test", "test.exe")'
+        'class_name="Registry Key Activity" and reg_key.path="HKLM\\Software\\Test" and actor.process.file.path="test.exe"'
     ]
 
 
 def test_ocsf_registry_rename(backend, registry_rename_sigma_rule):
     assert backend.convert(registry_rename_sigma_rule) == [
-        'type_uid=20100105 and reg_key.path="test.exe"'
+        'type_uid=20100105 and reg_key.path="test.exe" and actor.process.file.path="reg.exe"'
     ]
 
 
 def test_ocsf_registry_set(backend, registry_set_sigma_rule):
     assert backend.convert(registry_set_sigma_rule) == [
-        'type_uid=20100202 and reg_value.path="test.exe" and reg_value.data="DWORD (0x00000001)"'
+        'type_uid=20100202 and reg_value.path="test.exe" and reg_value.data="DWORD (0x00000001)" and actor.process.file.path="reg.exe"'
     ]
 
 

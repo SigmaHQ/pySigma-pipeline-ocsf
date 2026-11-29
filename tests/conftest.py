@@ -496,6 +496,7 @@ def registry_delete_sigma_rule():
         detection:
             sel:
                 TargetObject: test.exe
+                Image: reg.exe
             condition: sel
     """)
 
@@ -527,6 +528,7 @@ def registry_rename_sigma_rule():
         detection:
             sel:
                 TargetObject: test.exe
+                Image: reg.exe
             condition: sel
     """)
 
@@ -543,6 +545,7 @@ def registry_set_sigma_rule():
             sel:
                 TargetObject: test.exe
                 Details: DWORD (0x00000001)
+                Image: reg.exe
             condition: sel
     """)
 

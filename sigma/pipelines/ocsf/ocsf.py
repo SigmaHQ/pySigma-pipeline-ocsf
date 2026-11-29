@@ -610,7 +610,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
                     {
                         "EventType": "unmapped.EventType",
                         "TargetObject": "reg_key.path",
-                        "Image": "reg_key.path",
+                        "Image": "actor.process.file.path",
                     }
                 ),
                 rule_conditions=[LogsourceCondition(category="registry_delete")],
@@ -623,7 +623,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
                     {
                         "NewName": "unmapped.NewName",
                         "TargetObject": "reg_key.path",
-                        "Image": "reg_key.path",
+                        "Image": "actor.process.file.path",
                         "EventType": "unmapped.EventType",
                         "EventID": "metadata.event_code",
                         "Details": "unmapped.Details",
@@ -639,7 +639,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
                     {
                         "EventType": "unmapped.EventType",
                         "TargetObject": "reg_key.path",
-                        "Image": "reg_key.path",
+                        "Image": "actor.process.file.path",
                     }
                 ),
                 rule_conditions=[LogsourceCondition(category="registry_rename")],
@@ -654,7 +654,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
                         "TargetObject": "reg_value.path",
                         "EventType": "unmapped.EventType",
                         "Details": "reg_value.data",
-                        "Image": "reg_key.path",
+                        "Image": "actor.process.file.path",
                     }
                 ),
                 rule_conditions=[LogsourceCondition(category="registry_set")],
