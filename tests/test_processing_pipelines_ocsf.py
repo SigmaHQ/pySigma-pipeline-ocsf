@@ -65,7 +65,7 @@ def test_ocsf_file_change(backend, file_change_sigma_rule):
 
 def test_ocsf_file_delete(backend, file_delete_sigma_rule):
     assert backend.convert(file_delete_sigma_rule) == [
-        'type_uid=100104 and device.os.type_id=100 and actor.user.name="test" and actor.process.file.path="test" and file.path="test"'
+        'type_uid=100104 and device.os.type_id=100 and (actor.user.name="test" or actor.user.domain="test") and actor.process.file.path="test" and file.path="test"'
     ]
 
 
@@ -164,6 +164,57 @@ def test_ocsf_rule_without_category(backend):
     assert backend.convert(rule) == [
         'type_uid=3002001 and device.os.type_id=100 and metadata.event_code="4624"'
     ]
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (
+            "User|contains: AUTHORI",
+            '(process.user.name contains "AUTHORI" or process.user.domain contains "AUTHORI")',
+        ),
+        (
+            "User|endswith: '\\\\SYSTEM'",
+            '(process.user.name="SYSTEM" or process.user.domain="SYSTEM")',
+        ),
+        (
+            "User|startswith: 'NT AUTHORITY\\\\'",
+            '(process.user.name="NT AUTHORITY" or process.user.domain="NT AUTHORITY")',
+        ),
+        (
+            "ParentUser|contains: AUTHORI",
+            '(process.parent_process.user.name contains "AUTHORI" or '
+            'process.parent_process.user.domain contains "AUTHORI")',
+        ),
+    ],
+)
+def test_ocsf_process_creation_user(backend, value, expected):
+    rule = SigmaCollection.from_yaml(f"""
+        title: User Test
+        status: test
+        logsource:
+            category: process_creation
+        detection:
+            sel:
+                {value}
+            condition: sel
+    """)
+    assert backend.convert(rule) == ["type_uid=100701 and " + expected]
+
+
+def test_ocsf_user_with_domain_fails(backend):
+    rule = SigmaCollection.from_yaml("""
+        title: User Test
+        status: test
+        logsource:
+            category: process_creation
+        detection:
+            sel:
+                User: 'NT AUTHORITY\\SYSTEM'
+            condition: sel
+    """)
+    with pytest.raises(SigmaTransformationError, match="domain"):
+        backend.convert(rule)
 
 
 def test_ocsf_registry_add(backend, registry_add_sigma_rule):
