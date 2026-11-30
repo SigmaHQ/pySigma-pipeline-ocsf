@@ -231,7 +231,7 @@ def test_ocsf_registry_delete(backend, registry_delete_sigma_rule):
 
 def test_ocsf_registry_event(backend, registry_event_sigma_rule):
     assert backend.convert(registry_event_sigma_rule) == [
-        'class_name="Registry Key Activity" and device.os.type_id=100 and reg_key.path="HKLM\\Software\\Test" and actor.process.file.path="test.exe"'
+        '(class_name in ("Registry Key Activity", "Registry Value Activity")) and device.os.type_id=100 and (reg_key.path="HKLM\\Software\\Test" or reg_value.path="HKLM\\Software" and reg_value.name="Test") and actor.process.file.path="test.exe"'
     ]
 
 
@@ -300,6 +300,60 @@ def test_ocsf_no_os_condition_without_product(backend):
             condition: sel
     """)
     assert backend.convert(rule) == ['type_uid=100701 and process.cmd_line="test"']
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        # value name
+        (
+            r"TargetObject|endswith: '\Shell'",
+            'reg_value.name="Shell"',
+        ),
+        # key path, the value name is in a separate field
+        (
+            r"TargetObject|contains: '\CurrentVersion\Run\'",
+            '(reg_value.path in ("*\\CurrentVersion\\Run\\*", "*\\CurrentVersion\\Run"))',
+        ),
+        # full path of a value
+        (
+            r"TargetObject: 'HKLM\Software\Test\Value'",
+            'reg_value.path="HKLM\\Software\\Test" and reg_value.name="Value"',
+        ),
+        # no backslash: path or name
+        (
+            "TargetObject|contains: 'Winlogon'",
+            '(reg_value.path contains "Winlogon" or reg_value.name contains "Winlogon")',
+        ),
+    ],
+)
+def test_ocsf_registry_set_target_object(backend, value, expected):
+    rule = SigmaCollection.from_yaml(f"""
+        title: Registry Value Test
+        status: test
+        logsource:
+            category: registry_set
+        detection:
+            sel:
+                {value}
+            condition: sel
+    """)
+    assert backend.convert(rule) == ["type_uid=20100202 and " + expected]
+
+
+def test_ocsf_registry_target_object_null_fails(backend):
+    rule = SigmaCollection.from_yaml("""
+        title: Registry Value Test
+        status: test
+        logsource:
+            category: registry_set
+        detection:
+            sel:
+                TargetObject: null
+            condition: sel
+    """)
+    with pytest.raises(SigmaTransformationError, match="TargetObject"):
+        backend.convert(rule)
 
 
 def test_ocsf_sysmon_error(backend, sysmon_error_sigma_rule):
