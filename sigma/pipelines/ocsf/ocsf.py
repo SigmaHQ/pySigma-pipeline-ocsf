@@ -204,9 +204,7 @@ class RegistryTargetObjectTransformation(DetectionItemTransformation):
         backslashes = [i for i in range(len(value)) if value[i].s == ["\\"]]
         if value.endswith(SpecialChars.WILDCARD_MULTI):  # path of the key alone
             alternatives.append(self._item(self.path_field, value))
-        if (
-            value.startswith(SpecialChars.WILDCARD_MULTI) and not backslashes
-        ):  # name alone
+        if value.startswith(SpecialChars.WILDCARD_MULTI) and not backslashes:  # name alone
             alternatives.append(self._item(self.name_field, value))
         if backslashes:  # value names contain no backslashes: split at the last one
             i = backslashes[-1]
@@ -293,9 +291,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
             ),
             ProcessingItem(
                 identifier="ocsf_registry_event_target_object",
-                transformation=RegistryTargetObjectTransformation(
-                    key_field="reg_key.path"
-                ),
+                transformation=RegistryTargetObjectTransformation(key_field="reg_key.path"),
                 field_name_conditions=[IncludeFieldCondition(fields=["TargetObject"])],
                 rule_conditions=[LogsourceCondition(category="registry_event")],
             ),
