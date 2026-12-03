@@ -116,9 +116,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
         + [
             ProcessingItem(  # Rules for an operating system only match events of this OS
                 identifier=f"ocsf_os_{product}",
-                transformation=AddConditionTransformation(
-                    {"device.os.type_id": type_id}
-                ),
+                transformation=AddConditionTransformation({"device.os.type_id": type_id}),
                 rule_conditions=[LogsourceCondition(product=product)],
             )
             for product, type_id in ocsf_os_type_mapping.items()
