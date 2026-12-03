@@ -1,5 +1,6 @@
 import pytest
 from sigma.collection import SigmaCollection
+from sigma.exceptions import SigmaTransformationError
 
 
 def test_ocsf_application(backend, application_sigma_rule):
@@ -127,8 +128,41 @@ def test_ocsf_process_termination(backend, process_termination_sigma_rule):
 
 
 def test_ocsf_raw_access_thread(backend, raw_access_thread_sigma_rule):
-    assert backend.convert(raw_access_thread_sigma_rule) == [
-        'device.os.type_id=100 and process.file.path="test.exe"'
+    # No OCSF class for raw access threads: the rule would match arbitrary events
+    with pytest.raises(SigmaTransformationError, match="category"):
+        backend.convert(raw_access_thread_sigma_rule)
+
+
+@pytest.mark.parametrize("category", ["database", "pipe_created", "wmi_event"])
+def test_ocsf_unsupported_category(backend, category):
+    rule = SigmaCollection.from_yaml(f"""
+        title: Unsupported Category Test
+        status: test
+        logsource:
+            category: {category}
+        detection:
+            keywords:
+                - drop
+            condition: keywords
+    """)
+    with pytest.raises(SigmaTransformationError, match="category"):
+        backend.convert(rule)
+
+
+def test_ocsf_rule_without_category(backend):
+    rule = SigmaCollection.from_yaml("""
+        title: Service Test
+        status: test
+        logsource:
+            product: windows
+            service: security
+        detection:
+            sel:
+                EventID: 4624
+            condition: sel
+    """)
+    assert backend.convert(rule) == [
+        'type_uid=3002001 and device.os.type_id=100 and metadata.event_code="4624"'
     ]
 
 

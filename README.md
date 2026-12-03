@@ -6,7 +6,7 @@
 
 This is the OCSF processing pipeline for pySigma. It provides the package `sigma.pipeline.ocsf` with the `ocsf_pipeline` function that returns a ProcessingPipeline object.
 
-Currently the pipeline adds support for the following event types (Sigma logsource category to OCSF class mapping):
+Currently the pipeline adds support for the following event types (Sigma logsource category to OCSF class mapping) - rules with other categories can't be converted:
 
 * application
 * antivirus

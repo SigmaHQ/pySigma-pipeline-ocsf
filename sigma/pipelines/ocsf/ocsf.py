@@ -12,7 +12,12 @@ from sigma.processing.conditions import (
     RuleContainsFieldCondition,
     RuleContainsDetectionItemCondition,
 )
+from sigma.processing.conditions.base import RuleProcessingCondition
 from sigma.processing.pipeline import ProcessingItem, ProcessingPipeline
+from sigma.processing.transformations import RuleFailureTransformation
+from sigma.rule import SigmaRule
+from sigma.correlations import SigmaCorrelationRule
+from dataclasses import dataclass
 
 # Contains windows mappings in form of:
 # {product: {service: {eventid: {field: value}}}}
@@ -100,6 +105,19 @@ ocsf_os_type_mapping = {
 }
 
 
+@dataclass
+class UnsupportedCategoryCondition(RuleProcessingCondition):
+    """
+    Matches rules with a log source category that isn't mapped to an OCSF class. Such rules
+    would be converted without a condition on the event class and match arbitrary events.
+    """
+
+    def match(self, rule: SigmaRule | SigmaCorrelationRule) -> bool:
+        logsource = getattr(rule, "logsource", None)
+        category = getattr(logsource, "category", None)
+        return category is not None and category not in ocsf_generic_logsource_category_mapping
+
+
 @Pipeline  # type: ignore
 def ocsf_pipeline() -> ProcessingPipeline:
     return ProcessingPipeline(
@@ -107,11 +125,18 @@ def ocsf_pipeline() -> ProcessingPipeline:
         allowed_backends=frozenset(),  # Set of identifiers of backends (from the backends mapping) that are allowed to use this processing pipeline. This can be used by frontends like Sigma CLI to warn the user about inappropriate usage.
         priority=20,  # The priority defines the order pipelines are applied. See documentation for common values.
         items=[
+            ProcessingItem(  # Rules of categories without OCSF class can't be converted
+                identifier="ocsf_unsupported_category",
+                transformation=RuleFailureTransformation(
+                    "The log source category of the rule is not supported by the OCSF pipeline"
+                ),
+                rule_conditions=[UnsupportedCategoryCondition()],
+            ),
             ProcessingItem(  # Process Activity has no module load activity: require a loaded module
                 identifier="ocsf_image_load_module_file_path",
                 transformation=AddConditionTransformation({"module.file.path": None}, negated=True),
                 rule_conditions=[LogsourceCondition(category="image_load")],
-            )
+            ),
         ]
         + [
             ProcessingItem(  # Rules for an operating system only match events of this OS
