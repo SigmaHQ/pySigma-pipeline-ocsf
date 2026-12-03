@@ -19,6 +19,11 @@ from sigma.processing.pipeline import ProcessingItem, ProcessingPipeline
 from sigma.processing.transformations import RuleFailureTransformation
 from sigma.rule import SigmaRule
 from sigma.correlations import SigmaCorrelationRule
+from sigma.processing.transformations.base import DetectionItemTransformation
+from sigma.rule import SigmaDetection, SigmaDetectionItem
+from sigma.conditions import ConditionAND, ConditionOR
+from sigma.types import SigmaString, SpecialChars
+from sigma.exceptions import SigmaTransformationError
 from dataclasses import dataclass
 
 # Contains windows mappings in form of:
@@ -83,9 +88,9 @@ ocsf_generic_logsource_category_mapping = {  # map generic Sigma log source cate
     # "raw_access_thread": 9,
     "registry_add": {"type_uid": 20100101},
     "registry_delete": {"type_uid": 20100104},
-    "registry_event": {
-        # "class_uid": 201001,
-        "class_name": "Registry Key Activity",
+    "registry_event": {  # key and value events
+        # "class_uid": 201001, 201002
+        "class_name": ["Registry Key Activity", "Registry Value Activity"],
     },
     "registry_rename": {"type_uid": 20100105},
     "registry_set": {"type_uid": 20100202},
@@ -173,6 +178,68 @@ def ocsf_user_items() -> list[ProcessingItem]:
     ]
 
 
+@dataclass
+class RegistryTargetObjectTransformation(DetectionItemTransformation):
+    """
+    Sysmon's TargetObject of registry value events is the path of the key followed by the name
+    of the value ("HKLM\\...\\Run\\Name"). OCSF stores the path of the key (reg_value.path) and
+    the name of the value (reg_value.name) separately, so TargetObject values are split at each
+    backslash into a condition on the path and the name. Additionally, values ending with a
+    wildcard can match the path alone and values beginning with a wildcard the name alone. If
+    key_field is set (rules for key and value events), the value can also match the path of a
+    registry key.
+    """
+
+    key_field: str | None = None
+    path_field: str = "reg_value.path"
+    name_field: str = "reg_value.name"
+
+    def _item(self, field: str, value: SigmaString) -> SigmaDetectionItem:
+        return SigmaDetectionItem(field, [], [value], auto_modifiers=False)
+
+    def _alternatives(self, value: SigmaString) -> SigmaDetection | SigmaDetectionItem:
+        alternatives: list[SigmaDetectionItem | SigmaDetection] = []
+        if self.key_field is not None:
+            alternatives.append(self._item(self.key_field, value))
+        backslashes = [i for i in range(len(value)) if value[i].s == ["\\"]]
+        if value.endswith(SpecialChars.WILDCARD_MULTI):  # path of the key alone
+            alternatives.append(self._item(self.path_field, value))
+        if value.startswith(SpecialChars.WILDCARD_MULTI) and not backslashes:  # name alone
+            alternatives.append(self._item(self.name_field, value))
+        if backslashes:  # value names contain no backslashes: split at the last one
+            i = backslashes[-1]
+            path, name = value[:i], value[i + 1 :]
+            items = [
+                self._item(field, part)
+                for field, part in ((self.path_field, path), (self.name_field, name))
+                if len(part) > 0 and part.s != [SpecialChars.WILDCARD_MULTI]
+            ]
+            if len(items) == 1:
+                alternatives.append(items[0])
+            elif items:
+                alternatives.append(SigmaDetection(items, item_linking=ConditionAND))
+        if not alternatives:
+            alternatives.append(self._item(self.path_field, value))
+        if len(alternatives) == 1:
+            return alternatives[0]
+        return SigmaDetection(alternatives, item_linking=ConditionOR)
+
+    def apply_detection_item(
+        self, detection_item: SigmaDetectionItem
+    ) -> SigmaDetection | SigmaDetectionItem | None:
+        if detection_item.negated or not all(
+            isinstance(value, SigmaString) for value in detection_item.value
+        ):
+            raise SigmaTransformationError(
+                "Only string values of TargetObject can be matched in OCSF registry events",
+                source=detection_item.source,
+            )
+        return SigmaDetection(
+            [self._alternatives(value) for value in detection_item.value],
+            item_linking=detection_item.value_linking,
+        )
+
+
 @Pipeline  # type: ignore
 def ocsf_pipeline() -> ProcessingPipeline:
     return ProcessingPipeline(
@@ -213,6 +280,21 @@ def ocsf_pipeline() -> ProcessingPipeline:
             )
             for log_source, mappeddata in ocsf_generic_logsource_category_mapping.items()
             for field, value in sorted(mappeddata.items())
+        ]
+        # TargetObject of registry value events: path of the key and name of the value
+        + [
+            ProcessingItem(
+                identifier="ocsf_registry_set_target_object",
+                transformation=RegistryTargetObjectTransformation(),
+                field_name_conditions=[IncludeFieldCondition(fields=["TargetObject"])],
+                rule_conditions=[LogsourceCondition(category="registry_set")],
+            ),
+            ProcessingItem(
+                identifier="ocsf_registry_event_target_object",
+                transformation=RegistryTargetObjectTransformation(key_field="reg_key.path"),
+                field_name_conditions=[IncludeFieldCondition(fields=["TargetObject"])],
+                rule_conditions=[LogsourceCondition(category="registry_event")],
+            ),
         ]
         # Create processing items for Windows according to Service and EventID
         + [
