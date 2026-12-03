@@ -123,9 +123,7 @@ def test_ocsf_process_termination(backend, process_termination_sigma_rule):
 
 
 def test_ocsf_raw_access_thread(backend, raw_access_thread_sigma_rule):
-    assert backend.convert(raw_access_thread_sigma_rule) == [
-        'process.file.path="test.exe"'
-    ]
+    assert backend.convert(raw_access_thread_sigma_rule) == ['process.file.path="test.exe"']
 
 
 def test_ocsf_registry_add(backend, registry_add_sigma_rule):
