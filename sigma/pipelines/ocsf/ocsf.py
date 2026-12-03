@@ -2,6 +2,7 @@ from sigma.pipelines.base import Pipeline
 from sigma.processing.transformations import (
     AddConditionTransformation,
     DetectionItemFailureTransformation,
+    MapStringTransformation,
     FieldMappingTransformation,
     ConvertTypeTransformation,
     ReplaceStringTransformation,
@@ -238,6 +239,70 @@ class RegistryTargetObjectTransformation(DetectionItemTransformation):
             [self._alternatives(value) for value in detection_item.value],
             item_linking=detection_item.value_linking,
         )
+
+
+# Integrity levels: Sysmon name, mandatory label SID, OCSF integrity_id (caption = Sysmon name)
+ocsf_integrity_levels = [
+    ("Untrusted", "S-1-16-0", 1),
+    ("Low", "S-1-16-4096", 2),
+    ("Medium", "S-1-16-8192", 3),
+    ("High", "S-1-16-12288", 4),
+    ("System", "S-1-16-16384", 5),
+    ("Protected", "S-1-16-20480", 6),
+]
+ocsf_integrity_fields = ["process.integrity", "actor.process.integrity"]
+ocsf_integrity_levels_ids = {name: uid for name, _, uid in ocsf_integrity_levels}
+
+
+def ocsf_integrity_items() -> list[ProcessingItem]:
+    """
+    The integrity level of a process is stored as enum integrity_id and optionally as caption
+    in integrity. Integrity level values (names or mandatory label SIDs) are matched against
+    both: the names and SIDs are mapped to the integrity_id numbers for integrity_id and SIDs are
+    mapped to the names for integrity.
+    """
+    id_fields = [field + "_id" for field in ocsf_integrity_fields]
+    names = {
+        variant: name
+        for name, sid, _ in ocsf_integrity_levels
+        for variant in (name, name.lower(), name.upper(), sid)
+    }
+    ids = {variant: str(ocsf_integrity_levels_ids[name]) for variant, name in names.items()}
+    return [
+        ProcessingItem(
+            identifier="ocsf_integrity_fields",
+            transformation=FieldMappingTransformation(
+                {field: [field, field + "_id"] for field in ocsf_integrity_fields}
+            ),
+        ),
+        ProcessingItem(
+            identifier="ocsf_integrity_names",
+            transformation=MapStringTransformation(names),
+            field_name_conditions=[IncludeFieldCondition(fields=ocsf_integrity_fields)],
+        ),
+        ProcessingItem(
+            identifier="ocsf_integrity_ids",
+            transformation=MapStringTransformation(ids),
+            field_name_conditions=[IncludeFieldCondition(fields=id_fields)],
+        ),
+        ProcessingItem(
+            identifier="ocsf_integrity_unknown",
+            transformation=DetectionItemFailureTransformation(
+                "Integrity level must be one of "
+                + ", ".join(name for name, _, _ in ocsf_integrity_levels)
+                + " or a mandatory label SID"
+            ),
+            field_name_conditions=[IncludeFieldCondition(fields=id_fields)],
+            detection_item_conditions=[
+                MatchStringCondition(cond="any", pattern="^[0-9]+$", negate=True)
+            ],
+        ),
+        ProcessingItem(
+            identifier="ocsf_integrity_ids_numeric",
+            transformation=ConvertTypeTransformation("num"),
+            field_name_conditions=[IncludeFieldCondition(fields=id_fields)],
+        ),
+    ]
 
 
 @Pipeline  # type: ignore
@@ -1022,5 +1087,6 @@ def ocsf_pipeline() -> ProcessingPipeline:
                 transformation=ConvertTypeTransformation("str"),
                 field_name_conditions=[IncludeFieldCondition(fields=["metadata.event_code"])],
             )
-        ],
+        ]
+        + ocsf_integrity_items(),
     )

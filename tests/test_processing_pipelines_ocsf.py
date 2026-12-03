@@ -111,8 +111,64 @@ def test_ocsf_process_access(backend, process_access_sigma_rule):
 
 def test_ocsf_process_creation(backend, process_creation_sigma_rule):
     assert backend.convert(process_creation_sigma_rule) == [
-        'type_uid=100701 and device.os.type_id=100 and process.cmd_line="test.exe foo bar" and process.file.path endswith "\\test.exe" and process.file.hashes.value contains "8C8B6E5D" and process.integrity="High"'
+        'type_uid=100701 and device.os.type_id=100 and process.cmd_line="test.exe foo bar" and process.file.path endswith "\\test.exe" and process.file.hashes.value contains "8C8B6E5D" and (process.integrity="High" or process.integrity_id=4)'
     ]
+
+
+@pytest.mark.parametrize(
+    "value,integrity,integrity_id",
+    [
+        ("System", "System", 5),
+        ("high", "High", 4),
+        ("S-1-16-8192", "Medium", 3),
+        ("Untrusted", "Untrusted", 1),
+    ],
+)
+def test_ocsf_integrity_level(backend, value, integrity, integrity_id):
+    rule = SigmaCollection.from_yaml(f"""
+        title: Integrity Level Test
+        status: test
+        logsource:
+            category: process_creation
+        detection:
+            sel:
+                IntegrityLevel: '{value}'
+            condition: sel
+    """)
+    assert backend.convert(rule) == [
+        f'type_uid=100701 and (process.integrity="{integrity}" or process.integrity_id={integrity_id})'
+    ]
+
+
+def test_ocsf_integrity_level_file_event(backend):
+    rule = SigmaCollection.from_yaml("""
+        title: Integrity Level Test
+        status: test
+        logsource:
+            category: file_event
+        detection:
+            sel:
+                IntegrityLevel: System
+            condition: sel
+    """)
+    assert backend.convert(rule) == [
+        'type_uid=100101 and (actor.process.integrity="System" or actor.process.integrity_id=5)'
+    ]
+
+
+def test_ocsf_integrity_level_unknown(backend):
+    rule = SigmaCollection.from_yaml("""
+        title: Integrity Level Test
+        status: test
+        logsource:
+            category: process_creation
+        detection:
+            sel:
+                IntegrityLevel: AppContainer
+            condition: sel
+    """)
+    with pytest.raises(SigmaTransformationError, match="Integrity level"):
+        backend.convert(rule)
 
 
 def test_ocsf_process_tampering(backend, process_tampering_sigma_rule):
