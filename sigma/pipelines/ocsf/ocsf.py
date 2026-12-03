@@ -115,10 +115,7 @@ class UnsupportedCategoryCondition(RuleProcessingCondition):
     def match(self, rule: SigmaRule | SigmaCorrelationRule) -> bool:
         logsource = getattr(rule, "logsource", None)
         category = getattr(logsource, "category", None)
-        return (
-            category is not None
-            and category not in ocsf_generic_logsource_category_mapping
-        )
+        return category is not None and category not in ocsf_generic_logsource_category_mapping
 
 
 @Pipeline  # type: ignore
