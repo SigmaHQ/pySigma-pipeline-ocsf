@@ -267,9 +267,7 @@ def ocsf_integrity_items() -> list[ProcessingItem]:
         for name, sid, _ in ocsf_integrity_levels
         for variant in (name, name.lower(), name.upper(), sid)
     }
-    ids = {
-        variant: str(ocsf_integrity_levels_ids[name]) for variant, name in names.items()
-    }
+    ids = {variant: str(ocsf_integrity_levels_ids[name]) for variant, name in names.items()}
     return [
         ProcessingItem(
             identifier="ocsf_integrity_fields",
