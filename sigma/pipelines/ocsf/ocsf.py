@@ -1,6 +1,7 @@
 from sigma.pipelines.base import Pipeline
 from sigma.processing.transformations import (
     AddConditionTransformation,
+    DetectionItemFailureTransformation,
     FieldMappingTransformation,
     ConvertTypeTransformation,
     ReplaceStringTransformation,
@@ -8,6 +9,7 @@ from sigma.processing.transformations import (
 
 from sigma.processing.conditions import (
     LogsourceCondition,
+    MatchStringCondition,
     IncludeFieldCondition,
     RuleContainsFieldCondition,
     RuleContainsDetectionItemCondition,
@@ -118,6 +120,59 @@ class UnsupportedCategoryCondition(RuleProcessingCondition):
         return category is not None and category not in ocsf_generic_logsource_category_mapping
 
 
+# Sysmon user fields ("DOMAIN\\user") are split into user.name and user.domain in OCSF
+ocsf_user_fields = ["User", "ParentUser", "SourceUser"]
+# Categories with mappings of user fields
+ocsf_user_categories = [
+    "file_delete",
+    "file_event",
+    "network_connection",
+    "process_access",
+    "process_creation",
+    "registry_set",
+]
+
+
+def ocsf_user_categories_conditions() -> list[LogsourceCondition]:
+    return [LogsourceCondition(category=category) for category in ocsf_user_categories]
+
+
+def ocsf_user_items() -> list[ProcessingItem]:
+    """
+    Values of user fields are matched against the user name and the domain: a value
+    "*\\user" (endswith) matches the user name, "DOMAIN\\*" (startswith) the domain, other
+    values (e.g. contains AUTHORI) the user name or the domain. Values with domain and user name
+    can't be matched because OCSF stores them in separate fields.
+    """
+    return [
+        ProcessingItem(
+            identifier="ocsf_user_name",
+            transformation=ReplaceStringTransformation(r"^\*\\([^\\]+)$", r"\1"),
+            field_name_conditions=[IncludeFieldCondition(fields=ocsf_user_fields)],
+            rule_conditions=ocsf_user_categories_conditions(),
+            rule_condition_linking=any,
+        ),
+        ProcessingItem(
+            identifier="ocsf_user_domain",
+            transformation=ReplaceStringTransformation(r"^([^\\]+)\\\*$", r"\1"),
+            field_name_conditions=[IncludeFieldCondition(fields=ocsf_user_fields)],
+            rule_conditions=ocsf_user_categories_conditions(),
+            rule_condition_linking=any,
+        ),
+        ProcessingItem(
+            identifier="ocsf_user_with_domain_unsupported",
+            transformation=DetectionItemFailureTransformation(
+                "User values with domain and user name can't be matched in OCSF, which stores "
+                "them in the separate fields user.name and user.domain"
+            ),
+            field_name_conditions=[IncludeFieldCondition(fields=ocsf_user_fields)],
+            rule_conditions=ocsf_user_categories_conditions(),
+            rule_condition_linking=any,
+            detection_item_conditions=[MatchStringCondition(cond="any", pattern=r".*\\")],
+        ),
+    ]
+
+
 @Pipeline  # type: ignore
 def ocsf_pipeline() -> ProcessingPipeline:
     return ProcessingPipeline(
@@ -180,6 +235,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
             for mappedeventid, mappeddata in eventiddata.items()
             for field, value in sorted(mappeddata.items())
         ]
+        + ocsf_user_items()
         # Field mappings for categories
         + [
             ProcessingItem(  # Sysmon hash lists are "ALG=value,...", OCSF hashes[].value holds bare values
@@ -353,7 +409,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
                 identifier="ocsf_field_mappings_file_delete",
                 transformation=FieldMappingTransformation(
                     {
-                        "User": "actor.user.name",
+                        "User": ["actor.user.name", "actor.user.domain"],
                         "Image": "actor.process.file.path",
                         "TargetFilename": "file.path",
                     }
@@ -368,7 +424,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
                     {
                         "IntegrityLevel": "actor.process.integrity",
                         "CreationUtcTime": "file.created_time",
-                        "User": "actor.user.name",
+                        "User": ["actor.user.name", "actor.user.domain"],
                         "ParentCommandLine": "actor.process.parent_process.cmd_line",
                         "ParentImage": "actor.process.parent_process.file.path",
                         "CommandLine": "actor.process.cmd_line",
@@ -432,7 +488,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
                     {
                         "Computer": "device.hostname",
                         "DestinationIsIpv6": "unmapped.DestinationIsIpv6",
-                        "User": "actor.user.name",
+                        "User": ["actor.user.name", "actor.user.domain"],
                         "SourcePort": "src_endpoint.port",
                         "DestinationPort": "dst_endpoint.port",
                         "ParentImage": "actor.process.parent_process.file.path",
@@ -472,7 +528,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
                         "GrantedAccess": "unmapped.GrantedAccess",
                         "Provider_Name": "metadata.log_provider",
                         "CallTrace": "unmapped.CallTrace",
-                        "SourceUser": "actor.user.name",
+                        "SourceUser": ["actor.user.name", "actor.user.domain"],
                         "TargetImage": "process.file.path",
                     }
                 ),
@@ -486,7 +542,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
                     {
                         "GrandParentImage": "process.parent_process.parent_process.file.path",
                         "Hashes": "process.file.hashes.value",
-                        "User": "actor.user.name",
+                        "User": ["process.user.name", "process.user.domain"],
                         "CommandLine": "process.cmd_line",
                         "ParentCommandLine": "process.parent_process.cmd_line",
                         "Image": "process.file.path",
@@ -495,7 +551,10 @@ def ocsf_pipeline() -> ProcessingPipeline:
                         "CurrentDirectory": "process.working_directory",
                         "OriginalFileName": "process.file.internal_name",
                         "Provider_Name": "metadata.log_provider",
-                        "ParentUser": "process.parent_process.user.name",
+                        "ParentUser": [
+                            "process.parent_process.user.name",
+                            "process.parent_process.user.domain",
+                        ],
                         "FileVersion": "process.file.version",
                         "Company": "process.file.company_name",
                         "Product": "process.file.product.name",
@@ -677,7 +736,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
                 identifier="ocsf_field_mappings_registry_set",
                 transformation=FieldMappingTransformation(
                     {
-                        "User": "actor.user.name",
+                        "User": ["actor.user.name", "actor.user.domain"],
                         "TargetObject": "reg_value.path",
                         "EventType": "unmapped.EventType",
                         "Details": "reg_value.data",
