@@ -255,9 +255,7 @@ def test_ocsf_registry_image(backend, category, condition):
                 Image|endswith: reg.exe
             condition: sel
     """)
-    assert backend.convert(rule) == [
-        f'{condition} and actor.process.file.path endswith "reg.exe"'
-    ]
+    assert backend.convert(rule) == [f'{condition} and actor.process.file.path endswith "reg.exe"']
 
 
 def test_ocsf_registry_rename(backend, registry_rename_sigma_rule):
