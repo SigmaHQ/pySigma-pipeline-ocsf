@@ -168,9 +168,7 @@ def ocsf_user_items() -> list[ProcessingItem]:
             field_name_conditions=[IncludeFieldCondition(fields=ocsf_user_fields)],
             rule_conditions=ocsf_user_categories_conditions(),
             rule_condition_linking=any,
-            detection_item_conditions=[
-                MatchStringCondition(cond="any", pattern=r".*\\")
-            ],
+            detection_item_conditions=[MatchStringCondition(cond="any", pattern=r".*\\")],
         ),
     ]
 
