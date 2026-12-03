@@ -92,6 +92,14 @@ ocsf_generic_logsource_category_mapping = {  # map generic Sigma log source cate
 }
 
 
+# Sigma products of operating systems -> OCSF device.os.type_id
+ocsf_os_type_mapping = {
+    "windows": 100,
+    "linux": 200,
+    "macos": 300,
+}
+
+
 @Pipeline  # type: ignore
 def ocsf_pipeline() -> ProcessingPipeline:
     return ProcessingPipeline(
@@ -104,6 +112,14 @@ def ocsf_pipeline() -> ProcessingPipeline:
                 transformation=AddConditionTransformation({"module.file.path": None}, negated=True),
                 rule_conditions=[LogsourceCondition(category="image_load")],
             )
+        ]
+        + [
+            ProcessingItem(  # Rules for an operating system only match events of this OS
+                identifier=f"ocsf_os_{product}",
+                transformation=AddConditionTransformation({"device.os.type_id": type_id}),
+                rule_conditions=[LogsourceCondition(product=product)],
+            )
+            for product, type_id in ocsf_os_type_mapping.items()
         ]
         + [
             ProcessingItem(

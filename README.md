@@ -34,6 +34,9 @@ Currently the pipeline adds support for the following event types (Sigma logsour
 * registry_set
 * sysmon_error
 
+Rules for the products `windows`, `linux` and `macos` only match events of this operating system: the pipeline adds a
+condition on `device.os.type_id` (100, 200 or 300).
+
 This pipeline is currently maintained by:
 
 * [Hendrik Baecker](https://github.com/andurin/)
