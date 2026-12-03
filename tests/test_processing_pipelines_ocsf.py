@@ -231,8 +231,31 @@ def test_ocsf_registry_delete(backend, registry_delete_sigma_rule):
 
 def test_ocsf_registry_event(backend, registry_event_sigma_rule):
     assert backend.convert(registry_event_sigma_rule) == [
-        'class_name="Registry Key Activity" and device.os.type_id=100 and reg_key.path contains-all ("HKLM\\Software\\Test", "test.exe")'
+        'class_name="Registry Key Activity" and device.os.type_id=100 and reg_key.path="HKLM\\Software\\Test" and actor.process.file.path="test.exe"'
     ]
+
+
+@pytest.mark.parametrize(
+    "category,condition",
+    [
+        ("registry_delete", "type_uid=20100104"),
+        ("registry_rename", "type_uid=20100105"),
+        ("registry_set", "type_uid=20100202"),
+    ],
+)
+def test_ocsf_registry_image(backend, category, condition):
+    # Image is the process that performed the registry activity: actor.process
+    rule = SigmaCollection.from_yaml(f"""
+        title: Registry Image Test
+        status: test
+        logsource:
+            category: {category}
+        detection:
+            sel:
+                Image|endswith: reg.exe
+            condition: sel
+    """)
+    assert backend.convert(rule) == [f'{condition} and actor.process.file.path endswith "reg.exe"']
 
 
 def test_ocsf_registry_rename(backend, registry_rename_sigma_rule):
