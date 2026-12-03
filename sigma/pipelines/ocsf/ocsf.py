@@ -101,9 +101,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
         items=[
             ProcessingItem(  # Process Activity has no module load activity: require a loaded module
                 identifier="ocsf_image_load_module_file_path",
-                transformation=AddConditionTransformation(
-                    {"module.file.path": None}, negated=True
-                ),
+                transformation=AddConditionTransformation({"module.file.path": None}, negated=True),
                 rule_conditions=[LogsourceCondition(category="image_load")],
             )
         ]
@@ -133,9 +131,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
                     LogsourceCondition(product=mappedproduct),
                     LogsourceCondition(service=mappedservice),
                     RuleContainsFieldCondition(field="EventID"),
-                    RuleContainsDetectionItemCondition(
-                        field="EventID", value=mappedeventid
-                    ),
+                    RuleContainsDetectionItemCondition(field="EventID", value=mappedeventid),
                 ],
             )
             for mappedproduct, servicedata in ocsf_windows_eventid_mapping.items()
@@ -160,9 +156,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
                     )
                 ],
                 rule_condition_linking=any,
-                field_name_conditions=[
-                    IncludeFieldCondition(fields=["Hashes", "Hash"])
-                ],
+                field_name_conditions=[IncludeFieldCondition(fields=["Hashes", "Hash"])],
             )
         ]
         + [
@@ -352,9 +346,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
                         "TargetFilename": "file.path",
                     }
                 ),
-                rule_conditions=[
-                    LogsourceCondition(category="file_executable_detected")
-                ],
+                rule_conditions=[LogsourceCondition(category="file_executable_detected")],
             )
         ]
         + [
@@ -500,13 +492,9 @@ def ocsf_pipeline() -> ProcessingPipeline:
         + [
             ProcessingItem(  # c-uri-extension holds a bare extension, match it as URL path suffix
                 identifier="ocsf_value_proxy_c_uri_extension",
-                transformation=ReplaceStringTransformation(
-                    r"^\.?", "*.", interpret_special=True
-                ),
+                transformation=ReplaceStringTransformation(r"^\.?", "*.", interpret_special=True),
                 rule_conditions=[LogsourceCondition(category="proxy")],
-                field_name_conditions=[
-                    IncludeFieldCondition(fields=["c-uri-extension"])
-                ],
+                field_name_conditions=[IncludeFieldCondition(fields=["c-uri-extension"])],
             )
         ]
         + [
@@ -538,9 +526,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
                         "Data": "Data",
                     }
                 ),
-                rule_conditions=[
-                    LogsourceCondition(category="ps_classic_provider_start")
-                ],
+                rule_conditions=[LogsourceCondition(category="ps_classic_provider_start")],
             )
         ]
         + [
@@ -852,9 +838,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
             ProcessingItem(
                 identifier="ocsf_change_field_mapping_to_str",
                 transformation=ConvertTypeTransformation("str"),
-                field_name_conditions=[
-                    IncludeFieldCondition(fields=["metadata.event_code"])
-                ],
+                field_name_conditions=[IncludeFieldCondition(fields=["metadata.event_code"])],
             )
         ],
     )

@@ -53,9 +53,7 @@ def test_ocsf_file_access(backend, file_access_sigma_rule):
 
 
 def test_ocsf_file_change(backend, file_change_sigma_rule):
-    assert backend.convert(file_change_sigma_rule) == [
-        'type_uid=100103 and file.path="test"'
-    ]
+    assert backend.convert(file_change_sigma_rule) == ['type_uid=100103 and file.path="test"']
 
 
 def test_ocsf_file_delete(backend, file_delete_sigma_rule):
