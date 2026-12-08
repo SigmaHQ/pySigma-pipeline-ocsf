@@ -488,7 +488,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
                 transformation=FieldMappingTransformation(
                     {
                         "QueryName": "query.hostname",
-                        "Image": "query.hostname",
+                        "Image": "actor.process.file.path",
                     }
                 ),
                 rule_conditions=[LogsourceCondition(category="dns_query")],

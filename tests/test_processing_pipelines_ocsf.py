@@ -35,7 +35,7 @@ def test_ocsf_dns(backend, dns_sigma_rule):
 
 def test_ocsf_dns_query(backend, dns_query_sigma_rule):
     assert backend.convert(dns_query_sigma_rule) == [
-        'class_name="DNS Activity" and device.os.type_id=100 and query.hostname contains-all ("gist.github.com", "test.exe")'
+        'class_name="DNS Activity" and device.os.type_id=100 and query.hostname="gist.github.com" and actor.process.file.path="test.exe"'
     ]
 
 
