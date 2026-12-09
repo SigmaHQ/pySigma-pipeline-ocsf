@@ -1,31 +1,30 @@
-from sigma.pipelines.base import Pipeline
-from sigma.processing.transformations import (
-    AddConditionTransformation,
-    DetectionItemFailureTransformation,
-    MapStringTransformation,
-    FieldMappingTransformation,
-    ConvertTypeTransformation,
-    ReplaceStringTransformation,
-)
+from dataclasses import dataclass
 
+from sigma.conditions import ConditionAND, ConditionOR
+from sigma.correlations import SigmaCorrelationRule
+from sigma.exceptions import SigmaTransformationError
+from sigma.pipelines.base import Pipeline
 from sigma.processing.conditions import (
+    IncludeFieldCondition,
     LogsourceCondition,
     MatchStringCondition,
-    IncludeFieldCondition,
-    RuleContainsFieldCondition,
     RuleContainsDetectionItemCondition,
+    RuleContainsFieldCondition,
 )
 from sigma.processing.conditions.base import RuleProcessingCondition
 from sigma.processing.pipeline import ProcessingItem, ProcessingPipeline
-from sigma.processing.transformations import RuleFailureTransformation
-from sigma.rule import SigmaRule
-from sigma.correlations import SigmaCorrelationRule
+from sigma.processing.transformations import (
+    AddConditionTransformation,
+    ConvertTypeTransformation,
+    DetectionItemFailureTransformation,
+    FieldMappingTransformation,
+    MapStringTransformation,
+    ReplaceStringTransformation,
+    RuleFailureTransformation,
+)
 from sigma.processing.transformations.base import DetectionItemTransformation
-from sigma.rule import SigmaDetection, SigmaDetectionItem
-from sigma.conditions import ConditionAND, ConditionOR
+from sigma.rule import SigmaDetection, SigmaDetectionItem, SigmaRule
 from sigma.types import SigmaString, SpecialChars
-from sigma.exceptions import SigmaTransformationError
-from dataclasses import dataclass
 
 # Contains windows mappings in form of:
 # {product: {service: {eventid: {field: value}}}}
@@ -139,7 +138,7 @@ ocsf_user_categories = [
 ]
 
 
-def ocsf_user_categories_conditions() -> list[LogsourceCondition]:
+def ocsf_user_categories_conditions() -> list[RuleProcessingCondition]:
     return [LogsourceCondition(category=category) for category in ocsf_user_categories]
 
 
@@ -210,7 +209,7 @@ class RegistryTargetObjectTransformation(DetectionItemTransformation):
         if backslashes:  # value names contain no backslashes: split at the last one
             i = backslashes[-1]
             path, name = value[:i], value[i + 1 :]
-            items = [
+            items: list[SigmaDetectionItem | SigmaDetection] = [
                 self._item(field, part)
                 for field, part in ((self.path_field, path), (self.name_field, name))
                 if len(part) > 0 and part.s != [SpecialChars.WILDCARD_MULTI]
@@ -228,15 +227,14 @@ class RegistryTargetObjectTransformation(DetectionItemTransformation):
     def apply_detection_item(
         self, detection_item: SigmaDetectionItem
     ) -> SigmaDetection | SigmaDetectionItem | None:
-        if detection_item.negated or not all(
-            isinstance(value, SigmaString) for value in detection_item.value
-        ):
+        values = [value for value in detection_item.value if isinstance(value, SigmaString)]
+        if detection_item.negated or len(values) != len(detection_item.value):
             raise SigmaTransformationError(
                 "Only string values of TargetObject can be matched in OCSF registry events",
                 source=detection_item.source,
             )
         return SigmaDetection(
-            [self._alternatives(value) for value in detection_item.value],
+            [self._alternatives(value) for value in values],
             item_linking=detection_item.value_linking,
         )
 
@@ -262,12 +260,15 @@ def ocsf_integrity_items() -> list[ProcessingItem]:
     mapped to the names for integrity.
     """
     id_fields = [field + "_id" for field in ocsf_integrity_fields]
-    names = {
+    variants = {
         variant: name
         for name, sid, _ in ocsf_integrity_levels
         for variant in (name, name.lower(), name.upper(), sid)
     }
-    ids = {variant: str(ocsf_integrity_levels_ids[name]) for variant, name in names.items()}
+    names: dict[str, str | list[str]] = {variant: name for variant, name in variants.items()}
+    ids: dict[str, str | list[str]] = {
+        variant: str(ocsf_integrity_levels_ids[name]) for variant, name in variants.items()
+    }
     return [
         ProcessingItem(
             identifier="ocsf_integrity_fields",
@@ -321,7 +322,10 @@ def ocsf_pipeline() -> ProcessingPipeline:
             ),
             ProcessingItem(  # Process Activity has no module load activity: require a loaded module
                 identifier="ocsf_image_load_module_file_path",
-                transformation=AddConditionTransformation({"module.file.path": None}, negated=True),
+                transformation=AddConditionTransformation(
+                    {"module.file.path": None},  # type: ignore[dict-item]  # None = field is null
+                    negated=True,
+                ),
                 rule_conditions=[LogsourceCondition(category="image_load")],
             ),
         ]

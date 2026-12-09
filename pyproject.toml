@@ -27,6 +27,9 @@ black = "^26.3.1"
 [tool.black]
 line-length = 100
 
+[tool.ruff]
+line-length = 100
+
 [build-system]
 requires = ["poetry-core>=1.8.1"]
 build-backend = "poetry.core.masonry.api"

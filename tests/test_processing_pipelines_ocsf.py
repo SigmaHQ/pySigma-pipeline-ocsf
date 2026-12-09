@@ -96,10 +96,10 @@ def test_ocsf_image_load(backend, image_load_sigma_rule):
 
 def test_ocsf_network_connect(backend, network_connection_sigma_rule):
     assert backend.convert(network_connection_sigma_rule) == [
-        'type_uid=400101 and device.os.type_id=100 and unmapped.Initiated="true" and dst_endpoint.ip="1.2.3.4" '
+        ('type_uid=400101 and device.os.type_id=100 and unmapped.Initiated="true" and dst_endpoint.ip="1.2.3.4" '
         'and connection_info.protocol_name="tcp" and actor.process.file.path="test.exe" '
         'and actor.process.parent_process.file.path="parent.exe" '
-        'and actor.process.cmd_line="test.exe foo bar" and unmapped.SourceIsIpv6="false"'
+        'and actor.process.cmd_line="test.exe foo bar" and unmapped.SourceIsIpv6="false"')
     ]
 
 
@@ -239,8 +239,8 @@ def test_ocsf_rule_without_category(backend):
         ),
         (
             "ParentUser|contains: AUTHORI",
-            '(process.parent_process.user.name contains "AUTHORI" or '
-            'process.parent_process.user.domain contains "AUTHORI")',
+            ('(process.parent_process.user.name contains "AUTHORI" or '
+            'process.parent_process.user.domain contains "AUTHORI")'),
         ),
     ],
 )

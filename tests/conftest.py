@@ -1,7 +1,8 @@
 import pytest
 from sigma.backends.test import TextQueryTestBackend
-from sigma.pipelines.ocsf import ocsf_pipeline
 from sigma.collection import SigmaCollection
+
+from sigma.pipelines.ocsf import ocsf_pipeline
 
 
 @pytest.fixture
