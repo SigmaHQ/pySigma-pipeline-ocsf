@@ -432,3 +432,143 @@ def test_ocsf_ps_module(backend, ps_module_sigma_rule):
     assert backend.convert(ps_module_sigma_rule) == [
         'type_uid=100901 and unmapped.context_info="Test" and script.script_content.value="Test"'
     ]
+
+
+def test_ocsf_zeek_dns(backend):
+    rule = SigmaCollection.from_yaml("""
+        title: Zeek DNS Test
+        status: test
+        logsource:
+            product: zeek
+            service: dns
+        detection:
+            sel:
+                query|endswith: '.onion.ca'
+                qtype_name: A
+                answers: 1.1.1.1
+                id.orig_h: 10.0.0.1
+                id.resp_p: 53
+            filter:
+                rejected: 'true'
+            condition: sel and not filter
+    """)
+    assert backend.convert(rule) == [
+        'class_name="DNS Activity" and query.hostname endswith ".onion.ca" and query.type="A" and answers.rdata="1.1.1.1" and src_endpoint.ip="10.0.0.1" and dst_endpoint.port=53 and not status_id=2'
+    ]
+
+
+@pytest.mark.parametrize("value", ["true", "T", "yes: true"])
+def test_ocsf_zeek_dns_rejected_boolean(backend, value):
+    detection = "rejected: true" if value == "yes: true" else f"rejected: '{value}'"
+    rule = SigmaCollection.from_yaml(f"""
+        title: Zeek DNS Boolean Test
+        status: test
+        logsource:
+            product: zeek
+            service: dns
+        detection:
+            sel:
+                {detection}
+            condition: sel
+    """)
+    assert backend.convert(rule) == ['class_name="DNS Activity" and status_id=2']
+
+
+def test_ocsf_zeek_dns_rejected_number_fails(backend):
+    rule = SigmaCollection.from_yaml("""
+        title: Zeek DNS Boolean Number Test
+        status: test
+        logsource:
+            product: zeek
+            service: dns
+        detection:
+            sel:
+                rejected: 1
+            condition: sel
+    """)
+    with pytest.raises(SigmaTransformationError, match="no OCSF equivalent"):
+        backend.convert(rule)
+
+
+def test_ocsf_zeek_dns_rcode_and_ids(backend):
+    rule = SigmaCollection.from_yaml("""
+        title: Zeek DNS Rcode Test
+        status: test
+        logsource:
+            product: zeek
+            service: dns
+        detection:
+            sel:
+                rcode_name: SERVFAIL
+                trans_id: 4242
+                uid: CHhAvVGS1DHFjwGM9
+            condition: sel
+    """)
+    assert backend.convert(rule) == [
+        'class_name="DNS Activity" and rcode_id=2 and (transaction_id=4242 or query.packet_uid=4242) and (connection_info.uid="CHhAvVGS1DHFjwGM9" or metadata.uid="CHhAvVGS1DHFjwGM9")'
+    ]
+
+
+def test_ocsf_zeek_dns_unknown_rcode_name_fails(backend):
+    rule = SigmaCollection.from_yaml("""
+        title: Zeek DNS Unknown Rcode Test
+        status: test
+        logsource:
+            product: zeek
+            service: dns
+        detection:
+            sel:
+                rcode_name: NX*
+            condition: sel
+    """)
+    with pytest.raises(SigmaTransformationError, match="no OCSF equivalent"):
+        backend.convert(rule)
+
+
+def test_ocsf_zeek_dns_z_bit_fails(backend):
+    rule = SigmaCollection.from_yaml("""
+        title: Zeek DNS Z Test
+        status: test
+        logsource:
+            product: zeek
+            service: dns
+        detection:
+            sel:
+                Z: 0
+            condition: not sel
+    """)
+    with pytest.raises(SigmaTransformationError, match="Z bit"):
+        backend.convert(rule)
+
+
+def test_ocsf_zeek_dns_unmapped_field_fails(backend):
+    rule = SigmaCollection.from_yaml("""
+        title: Zeek DNS Unmapped Field Test
+        status: test
+        logsource:
+            product: zeek
+            service: dns
+        detection:
+            sel:
+                icann_tld: com
+            condition: sel
+    """)
+    with pytest.raises(SigmaTransformationError, match="isn't mapped"):
+        backend.convert(rule)
+
+
+@pytest.mark.parametrize("service", ["conn", "http", "smb_files", "x509"])
+def test_ocsf_zeek_unsupported_service(backend, service):
+    rule = SigmaCollection.from_yaml(f"""
+        title: Zeek Unsupported Service Test
+        status: test
+        logsource:
+            product: zeek
+            service: {service}
+        detection:
+            sel:
+                uid: test
+            condition: sel
+    """)
+    with pytest.raises(SigmaTransformationError, match="service"):
+        backend.convert(rule)
