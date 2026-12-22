@@ -34,6 +34,7 @@ ocsf_windows_eventid_mapping = {
             4624: {"type_uid": 3002001},
             4625: {"type_uid": 3002001},
             4697: {"type_uid": 20100401},
+            4728: {"class_name": "Group Management"},
         },
         "system": {
             7045: {"type_uid": 20100401},
@@ -948,6 +949,27 @@ def ocsf_pipeline() -> ProcessingPipeline:
                     }
                 ),
                 rule_conditions=[LogsourceCondition(category="wmi_event")],
+            )
+        ]
+        + [
+            ProcessingItem(  # Field mappings for windows security, eventid 4728)
+                identifier="ocsf_field_mappings_windows_security_4728",
+                transformation=FieldMappingTransformation(
+                    {
+                        "EventID": "metadata.event_code",
+                        "TargetUserName": "user.name",
+                        "TargetGroupName": "group.name",
+                        "TargetGroupSid": "group.uid",
+                        "AccountName": "actor.user.name",
+                        "TargetSid": "user.sid",
+                    }
+                ),
+                rule_conditions=[
+                    LogsourceCondition(product="windows"),
+                    LogsourceCondition(service="security"),
+                    RuleContainsFieldCondition(field="EventID"),
+                    RuleContainsDetectionItemCondition(field="EventID", value=4728),
+                ],
             )
         ]
         + [
