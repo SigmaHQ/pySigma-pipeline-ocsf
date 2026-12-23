@@ -957,11 +957,16 @@ def ocsf_pipeline() -> ProcessingPipeline:
                 transformation=FieldMappingTransformation(
                     {
                         "EventID": "metadata.event_code",
-                        "TargetUserName": "user.name",
-                        "TargetGroupName": "group.name",
-                        "TargetGroupSid": "group.uid",
-                        "AccountName": "actor.user.name",
-                        "TargetSid": "user.sid",
+                        "MemberName": "user.name",
+                        "MemberSid": "user.uid",
+                        "TargetUserName": "group.name",
+                        "TargetDomainName": "group.domain",
+                        "TargetSid": "group.uid",
+                        "SubjectUserSid": "actor.user.sid",
+                        "SubjectUserName": "actor.user.name",
+                        "SubjectDomainName": "actor.user.domain",
+                        "SubjectLogonId": "actor.session.uid",
+                        "PrivilegeList": "unmapped.PrivilegeList",
                     }
                 ),
                 rule_conditions=[
