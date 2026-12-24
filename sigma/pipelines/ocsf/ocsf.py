@@ -5,6 +5,7 @@ from sigma.correlations import SigmaCorrelationRule
 from sigma.exceptions import SigmaTransformationError
 from sigma.pipelines.base import Pipeline
 from sigma.processing.conditions import (
+    ExcludeFieldCondition,
     IncludeFieldCondition,
     LogsourceCondition,
     MatchStringCondition,
@@ -22,9 +23,9 @@ from sigma.processing.transformations import (
     ReplaceStringTransformation,
     RuleFailureTransformation,
 )
-from sigma.processing.transformations.base import DetectionItemTransformation
+from sigma.processing.transformations.base import DetectionItemTransformation, ValueTransformation
 from sigma.rule import SigmaDetection, SigmaDetectionItem, SigmaRule
-from sigma.types import SigmaString, SpecialChars
+from sigma.types import SigmaBool, SigmaNumber, SigmaString, SigmaType, SpecialChars
 
 # Contains windows mappings in form of:
 # {product: {service: {eventid: {field: value}}}}
@@ -111,6 +112,174 @@ ocsf_os_type_mapping = {
     "linux": 200,
     "macos": 300,
 }
+
+
+# Products whose rules select events by service instead of category. Each supported service
+# maps to an OCSF class and has a complete field mapping; rules for any other service of such a
+# product are rejected, because they would be converted with the product's own field names and
+# without a condition on the event class.
+# Field mappings start from the OCSF examples for Zeek dns.log (written for OCSF 1.3.0):
+# https://github.com/ocsf/examples/tree/main/mappings/markdown/Zeek
+# and were checked against OCSF 1.10.0. Where a target moved, both names are mapped.
+ocsf_service_logsource_mapping = {
+    "zeek": {
+        "dns": {
+            "conditions": {"class_name": "DNS Activity"},
+            "fields": {
+                # Zeek's uid identifies the connection. The OCSF examples use metadata.uid.
+                "uid": ["connection_info.uid", "metadata.uid"],
+                "id.orig_h": "src_endpoint.ip",
+                "id.orig_p": "src_endpoint.port",
+                "id.resp_h": "dst_endpoint.ip",
+                "id.resp_p": "dst_endpoint.port",
+                "proto": "connection_info.protocol_name",
+                # query.packet_uid is deprecated since OCSF 1.9.0 in favor of transaction_id
+                "trans_id": ["transaction_id", "query.packet_uid"],
+                "query": "query.hostname",
+                "qclass_name": "query.class",
+                "qtype_name": "query.type",
+                # OCSF rcode_id values equal the RFC 1035 and RFC 2136 codes for 0 to 23
+                "rcode": "rcode_id",
+                "rcode_name": "rcode_id",
+                "answers": "answers.rdata",
+                "TTLs": "answers.ttl",
+                # As in the OCSF examples: the event fails when Zeek rejected the query
+                "rejected": "status_id",
+            },
+            # Zeek values that OCSF encodes as enum IDs: {Zeek field: {Zeek value: OCSF ID}}.
+            # Zeek's rcode names differ from the OCSF rcode captions (SERVFAIL vs ServError), so
+            # rcode_name is matched on rcode_id. Values are compared case-insensitively.
+            "enums": {
+                "rejected": {"false": 1, "f": 1, "true": 2, "t": 2},
+                "rcode_name": {
+                    "noerror": 0,
+                    "formerr": 1,
+                    "servfail": 2,
+                    "nxdomain": 3,
+                    "notimp": 4,
+                    "refused": 5,
+                    "yxdomain": 6,
+                    "yxrrset": 7,
+                    "nxrrset": 8,
+                    "notauth": 9,
+                    "notzone": 10,
+                },
+            },
+            # Zeek fields without an OCSF field, with the reason
+            "unsupported": {
+                "Z": "DNS Activity flag_ids has no value for the reserved Z bits",
+            },
+        },
+    },
+}
+
+
+@dataclass
+class UnsupportedServiceCondition(RuleProcessingCondition):
+    """
+    Matches rules without a log source category whose product selects events by service (see
+    ocsf_service_logsource_mapping) and whose service isn't mapped to an OCSF class. Such rules
+    would be converted with the product's field names and match nothing in OCSF data.
+    """
+
+    def match(self, rule: SigmaRule | SigmaCorrelationRule) -> bool:
+        logsource = getattr(rule, "logsource", None)
+        if logsource is None or getattr(logsource, "category", None) is not None:
+            return False
+        services = ocsf_service_logsource_mapping.get(getattr(logsource, "product", None))
+        return services is not None and getattr(logsource, "service", None) not in services
+
+
+@dataclass
+class EnumValueTransformation(ValueTransformation):
+    """
+    Replaces a value of the source log with the ID of an OCSF enum. Keys of the mapping are
+    lowercase; YAML booleans are looked up as "true" and "false". Other values fail, so a rule
+    never converts with a value the OCSF field can't hold.
+    """
+
+    mapping: dict[str, int]
+
+    def apply_value(self, field: str | None, val: SigmaType) -> SigmaNumber:
+        if isinstance(val, SigmaBool):
+            key = "true" if val.boolean else "false"
+        elif isinstance(val, SigmaString) and not val.contains_special():
+            key = str(val).lower()
+        else:
+            key = None
+        if key not in self.mapping:
+            raise SigmaTransformationError(
+                f"Value {val} of field {field} has no OCSF equivalent. "
+                f"Supported values: {', '.join(self.mapping)}"
+            )
+        return SigmaNumber(self.mapping[key])
+
+
+def ocsf_service_items() -> list[ProcessingItem]:
+    items: list[ProcessingItem] = []
+    for product, services in ocsf_service_logsource_mapping.items():
+        for service, mapping in services.items():
+
+            def logsource(
+                product: str = product, service: str = service
+            ) -> list[RuleProcessingCondition]:
+                # Each processing item needs its own condition objects
+                return [LogsourceCondition(product=product, service=service)]
+
+            items += [
+                ProcessingItem(
+                    identifier=f"ocsf_{product}_{service}_{field}",
+                    transformation=AddConditionTransformation({field: value}),
+                    rule_conditions=logsource(),
+                )
+                for field, value in sorted(mapping["conditions"].items())
+            ]
+            items += [
+                ProcessingItem(
+                    identifier=f"ocsf_{product}_{service}_unsupported_{field}",
+                    transformation=DetectionItemFailureTransformation(
+                        f"Field {field} of {product} {service} logs can't be converted to OCSF: {reason}"
+                    ),
+                    field_name_conditions=[IncludeFieldCondition(fields=[field])],
+                    rule_conditions=logsource(),
+                )
+                for field, reason in mapping["unsupported"].items()
+            ]
+            # Values are converted under the product's field names, before the field mapping
+            items += [
+                ProcessingItem(
+                    identifier=f"ocsf_{product}_{service}_{field}_values",
+                    transformation=EnumValueTransformation(values),
+                    field_name_conditions=[IncludeFieldCondition(fields=[field])],
+                    rule_conditions=logsource(),
+                )
+                for field, values in mapping["enums"].items()
+            ]
+            items.append(
+                ProcessingItem(
+                    identifier=f"ocsf_field_mappings_{product}_{service}",
+                    transformation=FieldMappingTransformation(mapping["fields"]),
+                    rule_conditions=logsource(),
+                )
+            )
+            targets = [
+                target
+                for value in mapping["fields"].values()
+                for target in (value if isinstance(value, list) else [value])
+            ]
+            items.append(
+                ProcessingItem(
+                    identifier=f"ocsf_{product}_{service}_unmapped_fields",
+                    transformation=DetectionItemFailureTransformation(
+                        f"The field isn't mapped for {product} {service} logs by the OCSF pipeline"
+                    ),
+                    field_name_conditions=[
+                        ExcludeFieldCondition(fields=[*targets, *mapping["conditions"]])
+                    ],
+                    rule_conditions=logsource(),
+                )
+            )
+    return items
 
 
 @dataclass
@@ -321,6 +490,13 @@ def ocsf_pipeline() -> ProcessingPipeline:
                 ),
                 rule_conditions=[UnsupportedCategoryCondition()],
             ),
+            ProcessingItem(  # Rules of services without OCSF class can't be converted
+                identifier="ocsf_unsupported_service",
+                transformation=RuleFailureTransformation(
+                    "The log source service of the rule is not supported by the OCSF pipeline"
+                ),
+                rule_conditions=[UnsupportedServiceCondition()],
+            ),
             ProcessingItem(  # Process Activity has no module load activity: require a loaded module
                 identifier="ocsf_image_load_module_file_path",
                 transformation=AddConditionTransformation(
@@ -387,6 +563,7 @@ def ocsf_pipeline() -> ProcessingPipeline:
             for mappedeventid, mappeddata in eventiddata.items()
             for field, value in sorted(mappeddata.items())
         ]
+        + ocsf_service_items()
         + ocsf_user_items()
         # Field mappings for categories
         + [
