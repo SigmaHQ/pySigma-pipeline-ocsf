@@ -31,8 +31,8 @@ from sigma.types import SigmaString, SpecialChars
 ocsf_windows_eventid_mapping = {
     "windows": {
         "security": {
-            4624: {"type_uid": 3002001},
-            4625: {"type_uid": 3002001},
+            4624: {"type_uid": 300201},
+            4625: {"type_uid": 300201},
             4697: {"type_uid": 20100401},
             4728: {"class_name": "Group Management"},
         },

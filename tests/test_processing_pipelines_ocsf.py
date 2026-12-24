@@ -220,7 +220,7 @@ def test_ocsf_rule_without_category(backend):
             condition: sel
     """)
     assert backend.convert(rule) == [
-        'type_uid=3002001 and device.os.type_id=100 and metadata.event_code="4624"'
+        'type_uid=300201 and device.os.type_id=100 and metadata.event_code="4624"'
     ]
 
 
