@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from sigma.conditions import ConditionAND, ConditionOR
 from sigma.correlations import SigmaCorrelationRule
@@ -25,7 +25,15 @@ from sigma.processing.transformations import (
 )
 from sigma.processing.transformations.base import DetectionItemTransformation, ValueTransformation
 from sigma.rule import SigmaDetection, SigmaDetectionItem, SigmaRule
-from sigma.types import SigmaBool, SigmaNumber, SigmaString, SigmaType, SpecialChars
+from sigma.types import (
+    SigmaBool,
+    SigmaExists,
+    SigmaNull,
+    SigmaNumber,
+    SigmaString,
+    SigmaType,
+    SpecialChars,
+)
 
 # Contains windows mappings in form of:
 # {product: {service: {eventid: {field: value}}}}
@@ -214,6 +222,44 @@ class EnumValueTransformation(ValueTransformation):
         return SigmaNumber(self.mapping[key])
 
 
+@dataclass
+class AlternativeFieldMappingTransformation(FieldMappingTransformation):
+    """
+    Maps a field to OCSF fields of which any can hold the value. A value matches if one of the
+    fields has it, but the source field is only missing (exists: false or null) if all of them are
+    missing. Negation (neq) swaps both.
+    """
+
+    def apply_detection_item(
+        self, detection_item: SigmaDetectionItem
+    ) -> SigmaDetection | SigmaDetectionItem | None:
+        if not isinstance(self.apply_field_name(detection_item.field), list):
+            return super().apply_detection_item(detection_item)
+        missing = [
+            value
+            for value in detection_item.value
+            if isinstance(value, SigmaNull) or (isinstance(value, SigmaExists) and not value.exists)
+        ]
+        other = [value for value in detection_item.value if not any(value is m for m in missing)]
+        if missing and other:  # link the fields of each part separately
+            parts = [
+                self.apply_detection_item(
+                    replace(detection_item, value=values, auto_modifiers=False)
+                )
+                for values in (missing, other)
+            ]
+            any_value = detection_item.value_linking is ConditionOR
+            return SigmaDetection(
+                [part for part in parts if part is not None],
+                item_linking=ConditionOR if any_value != detection_item.negated else ConditionAND,
+            )
+        result = super().apply_detection_item(detection_item)
+        if isinstance(result, SigmaDetection):
+            all_fields = bool(missing) != detection_item.negated
+            result.item_linking = ConditionAND if all_fields else ConditionOR
+        return result
+
+
 def ocsf_service_items() -> list[ProcessingItem]:
     items: list[ProcessingItem] = []
     for product, services in ocsf_service_logsource_mapping.items():
@@ -257,7 +303,7 @@ def ocsf_service_items() -> list[ProcessingItem]:
             items.append(
                 ProcessingItem(
                     identifier=f"ocsf_field_mappings_{product}_{service}",
-                    transformation=FieldMappingTransformation(mapping["fields"]),
+                    transformation=AlternativeFieldMappingTransformation(mapping["fields"]),
                     rule_conditions=logsource(),
                 )
             )

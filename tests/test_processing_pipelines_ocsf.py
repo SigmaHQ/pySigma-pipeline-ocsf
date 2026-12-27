@@ -509,6 +509,44 @@ def test_ocsf_zeek_dns_rcode_and_ids(backend):
     ]
 
 
+@pytest.mark.parametrize(
+    "detection, expected",
+    [
+        ("trans_id|exists: true", "(exists(transaction_id) or exists(query.packet_uid))"),
+        ("trans_id|exists: false", "notexists(transaction_id) and notexists(query.packet_uid)"),
+        ("uid|exists: false", "notexists(connection_info.uid) and notexists(metadata.uid)"),
+        ("trans_id: null", "transaction_id is null and query.packet_uid is null"),
+        ("trans_id|neq: null", "(not transaction_id is null or not query.packet_uid is null)"),
+        ("trans_id|neq: 1", "not transaction_id=1 and not query.packet_uid=1"),
+        (
+            "trans_id: [null, 1]",
+            "(transaction_id is null and query.packet_uid is null or transaction_id=1 or query.packet_uid=1)",
+        ),
+        (
+            "uid: [null, abc]",
+            '(connection_info.uid is null and metadata.uid is null or connection_info.uid="abc" or metadata.uid="abc")',
+        ),
+        (
+            "trans_id|neq: [null, 1]",
+            "(not transaction_id is null or not query.packet_uid is null) and not transaction_id=1 and not query.packet_uid=1",
+        ),
+    ],
+)
+def test_ocsf_zeek_dns_alternative_target_fields(backend, detection, expected):
+    rule = SigmaCollection.from_yaml(f"""
+        title: Zeek DNS Alternative Fields Test
+        status: test
+        logsource:
+            product: zeek
+            service: dns
+        detection:
+            sel:
+                {detection}
+            condition: sel
+    """)
+    assert backend.convert(rule) == [f'class_name="DNS Activity" and {expected}']
+
+
 def test_ocsf_zeek_dns_unknown_rcode_name_fails(backend):
     rule = SigmaCollection.from_yaml("""
         title: Zeek DNS Unknown Rcode Test
