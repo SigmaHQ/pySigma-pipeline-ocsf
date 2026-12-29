@@ -432,3 +432,267 @@ def test_ocsf_ps_module(backend, ps_module_sigma_rule):
     assert backend.convert(ps_module_sigma_rule) == [
         'type_uid=100901 and unmapped.context_info="Test" and script.script_content.value="Test"'
     ]
+
+
+def test_ocsf_zeek_dns_fields(backend):
+    rule = SigmaCollection.from_yaml("""
+        title: Zeek DNS Test
+        status: test
+        logsource:
+            product: zeek
+            service: dns
+        detection:
+            sel:
+                query|endswith: '.onion'
+                qtype_name: 'TXT'
+                answers: '1.2.3.4'
+                id.orig_h: '10.0.0.1'
+                id.orig_p: 54321
+                id.resp_h: '8.8.8.8'
+                id.resp_p: 53
+                Z: 0
+                rejected: 'true'
+            condition: sel
+    """)
+    assert backend.convert(rule) == [
+        'class_name="DNS Activity" and query.hostname endswith ".onion" and query.type="TXT" and '
+        'answers.rdata="1.2.3.4" and src_endpoint.ip="10.0.0.1" and src_endpoint.port=54321 and '
+        'dst_endpoint.ip="8.8.8.8" and dst_endpoint.port=53 and unmapped.Z=0 and '
+        'unmapped.rejected="true"'
+    ]
+
+
+def test_ocsf_zeek_http_fields(backend):
+    rule = SigmaCollection.from_yaml("""
+        title: Zeek HTTP Test
+        status: test
+        logsource:
+            product: zeek
+            service: http
+        detection:
+            sel:
+                method: 'POST'
+                host|endswith: '.xyz'
+                uri: '/wsman'
+                user_agent|contains: 'katz-ontop'
+                status_code: 200
+                request_body_len: 0
+                id.orig_h: '10.0.0.1'
+                id.orig_p: 54321
+                id.resp_h: '198.51.100.1'
+                id.resp_p: 5985
+                client_header_names|contains: 'AUTHORIZATION'
+                resp_mime_types: 'application/x-msdownload'
+            condition: sel
+    """)
+    assert backend.convert(rule) == [
+        'class_name="HTTP Activity" and http_request.http_method="POST" and '
+        'http_request.url.hostname endswith ".xyz" and http_request.url.path="/wsman" and '
+        'http_request.user_agent contains "katz-ontop" and http_response.code=200 and '
+        'http_request.body_length=0 and src_endpoint.ip="10.0.0.1" and src_endpoint.port=54321 and '
+        'dst_endpoint.ip="198.51.100.1" and dst_endpoint.port=5985 and '
+        'unmapped.client_header_names contains "AUTHORIZATION" and '
+        'unmapped.resp_mime_types="application/x-msdownload"'
+    ]
+
+
+@pytest.mark.parametrize(
+    "service,detection,expected",
+    [
+        # zeek_dns_nkn.yml
+        (
+            "dns",
+            """
+            selection:
+                query|contains|all:
+                    - 'seed'
+                    - '.nkn.org'
+            condition: selection
+            """,
+            'class_name="DNS Activity" and query.hostname contains-all ("*seed*", "*.nkn.org*")',
+        ),
+        # zeek_dns_susp_zbit_flag.yml (trimmed value lists)
+        (
+            "dns",
+            """
+            z_flag_unset:
+                Z: 0
+            most_probable_valid_domain:
+                query|contains: '.'
+            exclude_tlds:
+                query|endswith:
+                    - '.arpa'
+                    - '.local'
+            exclude_query_types:
+                qtype_name:
+                    - 'ns'
+                    - 'mx'
+            exclude_responses:
+                answers|endswith: '\\\\x00'
+            exclude_netbios:
+                id.resp_p:
+                    - 137
+                    - 138
+                    - 139
+            condition: not z_flag_unset and most_probable_valid_domain and not (exclude_tlds or exclude_query_types or exclude_responses or exclude_netbios)
+            """,
+            'class_name="DNS Activity" and not unmapped.Z=0 and query.hostname contains "." and '
+            'not (query.hostname in ("*.arpa", "*.local") or query.type in ("ns", "mx") or '
+            'answers.rdata endswith "\\x00" or dst_endpoint.port in (137, 138, 139))',
+        ),
+        # zeek_dns_kerberos_coercion_via_dns_object_spn_spoofing.yml
+        (
+            "dns",
+            """
+            selection:
+                query|contains|all:
+                    - 'UWhRCA'
+                    - 'BAAAA'
+            condition: selection
+            """,
+            'class_name="DNS Activity" and query.hostname contains-all ("*UWhRCA*", "*BAAAA*")',
+        ),
+        # zeek_dns_torproxy.yml (trimmed value list)
+        (
+            "dns",
+            """
+            selection:
+                query|endswith:
+                    - '.hiddenservice.net'
+                    - '.onion'
+            condition: selection
+            """,
+            'class_name="DNS Activity" and (query.hostname in ("*.hiddenservice.net", "*.onion"))',
+        ),
+        # zeek_dns_mining_pools.yml (trimmed value list)
+        (
+            "dns",
+            """
+            selection:
+                query|endswith:
+                    - 'monerohash.com'
+                    - 'supportxmr.com'
+            exclude_answers:
+                answers:
+                    - '127.0.0.1'
+                    - '0.0.0.0'
+            exclude_rejected:
+                rejected: 'true'
+            condition: selection and not 1 of exclude_*
+            """,
+            'class_name="DNS Activity" and (query.hostname in ("*monerohash.com", '
+            '"*supportxmr.com")) and not (answers.rdata in ("127.0.0.1", "0.0.0.0") or '
+            'unmapped.rejected="true")',
+        ),
+        # zeek_http_webdav_put_request.yml
+        (
+            "http",
+            """
+            selection:
+                user_agent|contains: 'WebDAV'
+                method: 'PUT'
+            filter:
+                id.resp_h|cidr:
+                    - '10.0.0.0/8'
+                    - '127.0.0.0/8'
+            condition: selection and not filter
+            """,
+            'class_name="HTTP Activity" and http_request.user_agent contains "WebDAV" and '
+            'http_request.http_method="PUT" and not '
+            "(cidrmatch('dst_endpoint.ip', \"10.0.0.0/8\") or "
+            "cidrmatch('dst_endpoint.ip', \"127.0.0.0/8\"))",
+        ),
+        # zeek_http_susp_file_ext_from_susp_tld.yml (trimmed value lists)
+        (
+            "http",
+            """
+            selection_suspicious_tld:
+                host|endswith:
+                    - '.ru'
+                    - '.xyz'
+            selection_malicious_ext:
+                uri|endswith:
+                    - '.exe'
+                    - '.dll'
+            selection_malicious_mime:
+                resp_mime_types:
+                    - 'application/x-msdownload'
+            condition: selection_suspicious_tld and 1 of selection_malicious_*
+            """,
+            'class_name="HTTP Activity" and (http_request.url.hostname in ("*.ru", "*.xyz")) and '
+            '(http_request.url.path in ("*.exe", "*.dll") or '
+            'unmapped.resp_mime_types="application/x-msdownload")',
+        ),
+        # zeek_http_executable_download_from_webdav.yml (uses proxy-style c-useragent/c-uri upstream)
+        (
+            "http",
+            """
+            selection_webdav:
+                - c-useragent|contains: 'WebDAV'
+                - c-uri|contains: 'webdav'
+            selection_executable:
+                - resp_mime_types|contains: 'dosexec'
+                - c-uri|endswith: '.exe'
+            condition: selection_webdav and selection_executable
+            """,
+            'class_name="HTTP Activity" and (c-useragent contains "WebDAV" or c-uri contains "webdav") '
+            'and (unmapped.resp_mime_types contains "dosexec" or c-uri endswith ".exe")',
+        ),
+        # zeek_http_katz_stealer_susp_useragent.yml
+        (
+            "http",
+            """
+            selection:
+                user_agent|contains: 'katz-ontop'
+            condition: selection
+            """,
+            'class_name="HTTP Activity" and http_request.user_agent contains "katz-ontop"',
+        ),
+        # zeek_http_exploit_cve_2021_38647_omigod_no_auth_rce.yml
+        (
+            "http",
+            """
+            selection:
+                status_code: 200
+                uri: /wsman
+                method: POST
+            auth_header:
+                client_header_names|contains: 'AUTHORIZATION'
+            too_small_http_client_body:
+                request_body_len: 0
+            condition: selection and not auth_header and not too_small_http_client_body
+            """,
+            'class_name="HTTP Activity" and http_response.code=200 and '
+            'http_request.url.path="/wsman" and http_request.http_method="POST" and '
+            'not unmapped.client_header_names contains "AUTHORIZATION" and not '
+            "http_request.body_length=0",
+        ),
+    ],
+)
+def test_ocsf_zeek_public_rules(backend, service, detection, expected):
+    rule = SigmaCollection.from_yaml(f"""
+        title: Zeek Public Rule Shape Test
+        status: test
+        logsource:
+            product: zeek
+            service: {service}
+        detection:
+{detection}
+    """)
+    assert backend.convert(rule) == [expected]
+
+
+@pytest.mark.parametrize("service", ["smb_files", "dce_rpc", "kerberos", "x509", "rdp"])
+def test_ocsf_zeek_unmapped_service_unchanged(backend, service):
+    rule = SigmaCollection.from_yaml(f"""
+        title: Zeek Unmapped Service Test
+        status: test
+        logsource:
+            product: zeek
+            service: {service}
+        detection:
+            sel:
+                query: test
+            condition: sel
+    """)
+    assert backend.convert(rule) == ['query="test"']

@@ -42,6 +42,12 @@ ocsf_windows_eventid_mapping = {
     }
 }
 
+# Zeek log services mapped by product + service (rules omit logsource.category)
+ocsf_zeek_service_mapping = {
+    "dns": {"class_name": "DNS Activity"},
+    "http": {"class_name": "HTTP Activity"},
+}
+
 ocsf_generic_logsource_category_mapping = {  # map generic Sigma log source categories to OCSF Categories and Activities
     "application": {
         # "class_uid": 6002,
@@ -385,6 +391,23 @@ def ocsf_pipeline() -> ProcessingPipeline:
             for mappedproduct, servicedata in ocsf_windows_eventid_mapping.items()
             for mappedservice, eventiddata in servicedata.items()
             for mappedeventid, mappeddata in eventiddata.items()
+            for field, value in sorted(mappeddata.items())
+        ]
+        # Create processing items for Zeek according to service
+        + [
+            ProcessingItem(
+                identifier=f"ocsf_zeek_{mappedservice}_{field}",
+                transformation=AddConditionTransformation(
+                    {
+                        field: value,
+                    }
+                ),
+                rule_conditions=[
+                    LogsourceCondition(product="zeek"),
+                    LogsourceCondition(service=mappedservice),
+                ],
+            )
+            for mappedservice, mappeddata in ocsf_zeek_service_mapping.items()
             for field, value in sorted(mappeddata.items())
         ]
         + ocsf_user_items()
@@ -1108,6 +1131,53 @@ def ocsf_pipeline() -> ProcessingPipeline:
                 rule_conditions=[
                     LogsourceCondition(product="windows"),
                     LogsourceCondition(service="system"),
+                ],
+            )
+        ]
+        + [
+            ProcessingItem(  # Field mappings for Zeek dns
+                identifier="ocsf_field_mappings_zeek_dns",
+                transformation=FieldMappingTransformation(
+                    {
+                        "query": "query.hostname",
+                        "qtype_name": "query.type",
+                        "answers": "answers.rdata",
+                        "id.orig_h": "src_endpoint.ip",
+                        "id.orig_p": "src_endpoint.port",
+                        "id.resp_h": "dst_endpoint.ip",
+                        "id.resp_p": "dst_endpoint.port",
+                        "Z": "unmapped.Z",
+                        "rejected": "unmapped.rejected",
+                    }
+                ),
+                rule_conditions=[
+                    LogsourceCondition(product="zeek"),
+                    LogsourceCondition(service="dns"),
+                ],
+            )
+        ]
+        + [
+            ProcessingItem(  # Field mappings for Zeek http
+                identifier="ocsf_field_mappings_zeek_http",
+                transformation=FieldMappingTransformation(
+                    {
+                        "method": "http_request.http_method",
+                        "host": "http_request.url.hostname",
+                        "uri": "http_request.url.path",
+                        "user_agent": "http_request.user_agent",
+                        "status_code": "http_response.code",
+                        "request_body_len": "http_request.body_length",
+                        "id.orig_h": "src_endpoint.ip",
+                        "id.orig_p": "src_endpoint.port",
+                        "id.resp_h": "dst_endpoint.ip",
+                        "id.resp_p": "dst_endpoint.port",
+                        "client_header_names": "unmapped.client_header_names",
+                        "resp_mime_types": "unmapped.resp_mime_types",
+                    }
+                ),
+                rule_conditions=[
+                    LogsourceCondition(product="zeek"),
+                    LogsourceCondition(service="http"),
                 ],
             )
         ]
