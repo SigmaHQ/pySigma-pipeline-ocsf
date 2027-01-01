@@ -872,14 +872,14 @@ diagrams = ["jinja2", "railroad-diagrams"]
 
 [[package]]
 name = "pysigma"
-version = "2.4.0"
+version = "2.6.1"
 description = "Sigma rule processing and conversion tools"
 optional = false
 python-versions = "<4.0,>=3.11"
 groups = ["main"]
 files = [
-    {file = "pysigma-2.4.0-py3-none-any.whl", hash = "sha256:0f737f3d6852acb5c8c3dff310ed63ba239cc7cd2cfc371f941157336d94e3a7"},
-    {file = "pysigma-2.4.0.tar.gz", hash = "sha256:70ba4976d8664090a2b1787edab4a41a9213d8d2d09ffa7bdc2a9212a40b636f"},
+    {file = "pysigma-2.6.1-py3-none-any.whl", hash = "sha256:80554af20bab3fd145968083d82cef484af4f8ab32d89926537c7b878ab9d50b"},
+    {file = "pysigma-2.6.1.tar.gz", hash = "sha256:1c7b459f1a6c37e993211e9be6ae27fc9dc224c87d58e673bf9790bac41b0296"},
 ]
 
 [package.dependencies]
@@ -891,7 +891,7 @@ packaging = ">=26.4,<27.0"
 pyparsing = ">=3.2.5,<4.0.0"
 pyyaml = ">=6.0.4,<7.0.0"
 requests = ">=2.32.5,<3.0.0"
-types-pyyaml = ">=6.0.12.20261122,<7.0.0.0"
+types-pyyaml = ">=6.0.12.20261206,<7.0.0.0"
 
 [[package]]
 name = "pytest"
@@ -1130,4 +1130,4 @@ zstd = ["backports-zstd (>=1.0.0) ; python_version < \"3.14\""]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<4.0"
-content-hash = "323eb5ed838efe3318f077fe69ac807e44c3f5270a3fc9dc02965ed882ed3375"
+content-hash = "4276ee364b5607bfd1a8330d6d26817b02f10cd477784db1789cd43bbf70078a"
